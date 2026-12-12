@@ -1,0 +1,121 @@
+{
+  "pages": [
+    {
+      "path": "pages/login/login",
+      "style": {
+        "navigationBarTitleText": "登录"
+      }
+    },
+    {
+      "path": "pages/home/home",
+      "style": {
+        "navigationBarTitleText": "潮汕人格",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/mbti/mbti",
+      "style": {
+        "navigationBarTitleText": "潮汕人格鉴定"
+      }
+    },
+    {
+      "path": "pages/teashop/teashop",
+      "style": {
+        "navigationBarTitleText": "阿茶叔茶铺"
+      }
+    },
+    {
+      "path": "pages/mine/mine",
+      "style": {
+        "navigationBarTitleText": "我的"
+      }
+    },
+    {
+      "path": "pages/archive/archive",
+      "style": {
+        "navigationBarTitleText": "我的人格档案"
+      }
+    },
+    {
+      "path": "pages/relation/relation",
+      "style": {
+        "navigationBarTitleText": "人格合盘"
+      }
+    },
+    {
+      "path": "pages/index/index",
+      "style": {
+        "navigationBarTitleText": "系统概览"
+      }
+    },
+    {
+      "path": "pages/admin/admin",
+      "style": {
+        "navigationBarTitleText": "管理后台"
+      }
+    },
+    {
+      "path": "pages/api-manager/api-manager",
+      "style": {
+        "navigationBarTitleText": "接口管理"
+      }
+    },
+    {
+      "path": "pages/projects/projects",
+      "style": {
+        "navigationBarTitleText": "我的项目"
+      }
+    },
+    {
+      "path": "pages/chatgpt/chatgpt",
+      "style": {
+        "navigationBarTitleText": "ChatGPT"
+      }
+    }
+  ],
+  "tabBar": {
+    "color": "#94a3b8",
+    "selectedColor": "#0ea5a4",
+    "backgroundColor": "#ffffff",
+    "list": [
+      {
+        "pagePath": "pages/home/home",
+        "text": "首页",
+        "iconPath": "static/tab/home.png",
+        "selectedIconPath": "static/tab/home-active.png",
+        "lazyLoad": true
+      },
+      {
+        "pagePath": "pages/mbti/mbti",
+        "text": "测一测",
+        "iconPath": "static/tab/test.png",
+        "selectedIconPath": "static/tab/test-active.png",
+        "lazyLoad": true
+      },
+      {
+        "pagePath": "pages/teashop/teashop",
+        "text": "阿茶叔",
+        "iconPath": "static/tab/teacup.png",
+        "selectedIconPath": "static/tab/teacup-active.png",
+        "lazyLoad": true
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "我的",
+        "iconPath": "static/tab/mine.png",
+        "selectedIconPath": "static/tab/mine-active.png",
+        "lazyLoad": true
+      }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "潮汕人格",
+    "backgroundColor": "#f5f5f5"
+  },
+  "easycom": {
+    "autoscan": true
+  }
+}

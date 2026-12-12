@@ -1,0 +1,133 @@
+// Package config 提供应用配置加载功能，支持从环境变量读取并带有默认值
+package config
+
+import (
+	"os"
+	"strconv"
+)
+
+// Config 应用的全局配置聚合体
+type Config struct {
+	AppEnv   string // 运行环境：development / production（由 APP_ENV 决定）
+	Server   ServerConfig
+	Database DatabaseConfig
+	JWT      JWTConfig
+	AI       AIConfig
+}
+
+// ServerConfig HTTP 服务器配置
+type ServerConfig struct {
+	Port string // 监听端口，如 ":8080"
+	Mode string // Gin 运行模式：debug / release / test
+}
+
+// DatabaseConfig MySQL 数据库连接配置
+type DatabaseConfig struct {
+	Host     string // 数据库主机地址
+	Port     string // 数据库端口
+	User     string // 数据库用户名
+	Password string // 数据库密码
+	DBName   string // 数据库名称
+}
+
+// JWTConfig JWT 鉴权配置
+type JWTConfig struct {
+	Secret string // JWT 签名密钥
+}
+
+// AIConfig 大模型（DeepSeek）调用与成本控制配置
+type AIConfig struct {
+	BaseURL                string  // DeepSeek Chat Completions 接口地址
+	Model                  string  // 默认模型
+	DegradeModel           string  // 降级时使用的更便宜模型（为空则不换模型）
+	MaxTokensChatInt       int     // 通用聊天输出 token 上限
+	MaxTokensPersonality   int     // 人格/茶铺场景输出 token 上限
+	DegradedMaxTokens      int     // 降级后的输出 token 上限
+	HistoryLimit           int     // 携带的历史消息条数上限（省 token）
+	DailyBudgetYuan        float64 // 每用户每日预算（元），超过则限流
+	DegradeRatio           float64 // 达到预算的该比例后开始降级（如 0.8）
+	PriceInputPerM         float64 // 默认模型输入单价（元/百万 token）
+	PriceOutputPerM        float64 // 默认模型输出单价（元/百万 token）
+	DegradePriceInputPerM  float64 // 降级模型输入单价（元/百万 token）
+	DegradePriceOutputPerM float64 // 降级模型输出单价（元/百万 token）
+	RateLimitPerMin        int     // 每身份每分钟最大请求数（限流防刷）
+}
+
+// PriceFor 返回指定模型对应的（输入, 输出）单价（元/百万 token）
+func (a AIConfig) PriceFor(model string) (float64, float64) {
+	if a.DegradeModel != "" && model == a.DegradeModel {
+		return a.DegradePriceInputPerM, a.DegradePriceOutputPerM
+	}
+	return a.PriceInputPerM, a.PriceOutputPerM
+}
+
+// Load 从环境变量加载配置，缺失项使用默认值填充
+func Load() *Config {
+	return &Config{
+		AppEnv: getEnv("APP_ENV", "development"),
+		Server: ServerConfig{
+			Port: getEnv("SERVER_PORT", ":8080"),
+			Mode: getEnv("GIN_MODE", "debug"),
+		},
+		Database: DatabaseConfig{
+			Host:     getEnv("DB_HOST", "127.0.0.1"),
+			Port:     getEnv("DB_PORT", "3306"),
+			User:     getEnv("DB_USER", "root"),
+			Password: getEnv("DB_PASSWORD", ""),
+			DBName:   getEnv("DB_NAME", "mini_app"),
+		},
+		JWT: JWTConfig{
+			Secret: getEnv("JWT_SECRET", "mini-app-secret-key"),
+		},
+		AI: AIConfig{
+			BaseURL:                getEnv("AI_BASE_URL", "https://api.deepseek.com/v1/chat/completions"),
+			Model:                  getEnv("AI_MODEL", "deepseek-v4-pro"),
+			DegradeModel:           getEnv("AI_DEGRADE_MODEL", "deepseek-flash"),
+			MaxTokensChatInt:       getEnvInt("AI_MAX_TOKENS_CHAT", 800),
+			MaxTokensPersonality:   getEnvInt("AI_MAX_TOKENS_PERSONALITY", 600),
+			DegradedMaxTokens:      getEnvInt("AI_DEGRADED_MAX_TOKENS", 256),
+			HistoryLimit:           getEnvInt("AI_HISTORY_LIMIT", 8),
+			DailyBudgetYuan:        getEnvFloat("AI_DAILY_BUDGET_YUAN", 1.0),
+			DegradeRatio:           getEnvFloat("AI_DEGRADE_RATIO", 0.8),
+			PriceInputPerM:         getEnvFloat("AI_PRICE_INPUT_PER_M", 9.5),
+			PriceOutputPerM:        getEnvFloat("AI_PRICE_OUTPUT_PER_M", 28.5),
+			DegradePriceInputPerM:  getEnvFloat("AI_DEGRADE_PRICE_INPUT_PER_M", 2.2),
+			DegradePriceOutputPerM: getEnvFloat("AI_DEGRADE_PRICE_OUTPUT_PER_M", 8.6),
+			RateLimitPerMin:        getEnvInt("AI_RATE_LIMIT_PER_MIN", 10),
+		},
+	}
+}
+
+// DSN 构建 MySQL 连接字符串（DSN 格式）
+func (d *DatabaseConfig) DSN() string {
+	return d.User + ":" + d.Password + "@tcp(" + d.Host + ":" + d.Port + ")/" +
+		d.DBName + "?charset=utf8mb4&parseTime=True&loc=Local"
+}
+
+// getEnv 读取环境变量，不存在时返回默认值
+func getEnv(key, defaultVal string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return defaultVal
+}
+
+// getEnvInt 读取整型环境变量，解析失败时返回默认值
+func getEnvInt(key string, defaultVal int) int {
+	if val := os.Getenv(key); val != "" {
+		if n, err := strconv.Atoi(val); err == nil {
+			return n
+		}
+	}
+	return defaultVal
+}
+
+// getEnvFloat 读取浮点型环境变量，解析失败时返回默认值
+func getEnvFloat(key string, defaultVal float64) float64 {
+	if val := os.Getenv(key); val != "" {
+		if f, err := strconv.ParseFloat(val, 64); err == nil {
+			return f
+		}
+	}
+	return defaultVal
+}

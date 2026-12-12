@@ -1,0 +1,39 @@
+/* ============================================================
+   全局主题变量 —— 现代新潮 / 圆角 + 玻璃拟态
+   设计基调：青绿→天蓝主色、大留白、毛玻璃卡片、克制圆角
+   ============================================================ */
+
+/* 主色（青绿 → 天蓝） */
+$primary-color: #0ea5a4;
+$primary-deep: #0f766e;
+$primary-soft: #ccfbf1;
+$accent-color: #ff7a9c;
+
+/* 渐变 */
+$grad-primary: linear-gradient(135deg, #2dd4bf 0%, #0ea5e9 100%);
+$grad-accent: linear-gradient(135deg, #fb7185 0%, #f472b6 100%);
+$grad-page: linear-gradient(170deg, #eef4f8 0%, #f6f7fb 45%, #fdf1f5 100%);
+
+/* 语义色 */
+$success-color: #10b981;
+$warning-color: #f59e0b;
+$error-color: #f43f5e;
+
+/* 文字 */
+$text-color: #0f172a;
+$text-color-secondary: #64748b;
+$text-color-tertiary: #94a3b8;
+
+/* 背景 / 分隔 */
+$bg-color: #eef1f8;
+$border-color: rgba(15, 23, 42, 0.06);
+
+/* 玻璃拟态 */
+$glass-bg: rgba(255, 255, 255, 0.68);
+$glass-border: rgba(255, 255, 255, 0.75);
+$glass-shadow: 0 8rpx 32rpx rgba(15, 23, 42, 0.06);
+
+/* 圆角 */
+$radius: 16rpx;
+$radius-md: 24rpx;
+$radius-lg: 32rpx;

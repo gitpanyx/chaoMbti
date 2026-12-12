@@ -1,0 +1,30 @@
+{
+  "name": "mini-app-frontend",
+  "version": "1.0.2",
+  "description": "Mini program frontend uni-app",
+  "scripts": {
+    "dev:h5": "uni -p h5",
+    "build:h5": "uni build -p h5",
+    "dev:mp-weixin": "uni -p mp-weixin",
+    "build:mp-weixin": "uni build -p mp-weixin"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-alpha-5010220260529001",
+    "@dcloudio/uni-app-plus": "3.0.0-alpha-5010220260529001",
+    "@dcloudio/uni-components": "3.0.0-alpha-5010220260529001",
+    "@dcloudio/uni-h5": "3.0.0-alpha-5010220260529001",
+    "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5010220260529001",
+    "pinia": "^2.1.7",
+    "vue": "^3.4.0",
+    "vue-i18n": "^9.9.0"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-automator": "3.0.0-alpha-5010220260529001",
+    "@dcloudio/uni-cli-shared": "3.0.0-alpha-5010220260529001",
+    "@dcloudio/uni-stacktracey": "3.0.0-alpha-5010220260529001",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5010220260529001",
+    "sass": "^1.69.0",
+    "vite": "^5.2.0"
+  }
+}

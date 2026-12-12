@@ -1,0 +1,77 @@
+# ============================================================
+#  .gitignore —— 潮汕人格小程序
+#  仓库结构：backend（Go 后端）+ frontend（uni-app 前端）
+#  本文件位于仓库根目录（output/），下列路径均相对此目录
+# ============================================================
+
+# ---------------- 敏感数据（严禁提交）----------------
+# 环境变量文件：含数据库密码 / 微信 Secret / DeepSeek Key
+# 仅保留 .env.example 作为模板，其余全部忽略
+.env
+.env.*
+!.env.example
+# .env 的时间戳备份，例如 .env_20260603_230702_256
+.env_*
+
+# 前端 .env 仅包含公开的 API 基地址（非敏感，且构建时需要），保留在仓库中
+!frontend/.env.development
+!frontend/.env.production
+
+# 内嵌明文数据库密码的启动脚本
+# 如需纳管，请先改为从 .env 读取密钥，再删除下方规则
+backend/start*.bat
+backend/start*.ps1
+
+# 密钥 / 证书类文件
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+
+# ---------------- 依赖与构建产物 ----------------
+node_modules/
+dist/
+unpackage/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# 微信开发者工具私有配置（含本机 appid / 本地设置）
+project.private.config.json
+
+# ---------------- 日志与调试输出 ----------------
+*.log
+*_stderr.txt
+*_stdout.txt
+stderr.txt
+stdout.txt
+build_err.txt
+
+# ---------------- 编辑器 / 操作系统 ----------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---------------- 内部文档（不随代码外传）----------------
+# 部署方案 / 商业计划书 / 上线记录 / 作品集等，仅保存在本地
+*.docx
+*.docx.md
+~$*
+Mini_App_优化拓展计划书.md
+项目分析_技术栈与上线评估.md
+项目部署指南.md
+上线部署流程_Runbook.md
+作品集_*.md
+
+# ---------------- 非项目源码 ----------------
+# Agent 规范、早期原型、单页测试页：仅本地使用
+.trae/
+demo/
+mbti_test.html

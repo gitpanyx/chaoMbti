@@ -1,0 +1,21 @@
+{
+    "name" : "mini-app",
+    "appid" : "__UNI__DC6C05F",
+    "description" : "",
+    "versionName" : "1.0.0",
+    "versionCode" : "100",
+    "transformPx" : false,
+    "mp-weixin" : {
+        "appid" : "your-appid-here",
+        "miniprogramRoot" : "./",
+        "setting" : {
+            "urlCheck" : false,
+            "es6" : true,
+            "postcss" : true,
+            "minified" : true
+        }
+    },
+    "uniStatistics" : {
+        "enable" : false
+    }
+}
