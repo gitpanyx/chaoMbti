@@ -54,6 +54,12 @@ func Auth(secret string) gin.HandlerFunc {
 			if role, ok := claims["role"].(string); ok {
 				c.Set("auth_role", role)
 			}
+			if aid, ok := claims["admin_id"].(float64); ok {
+				c.Set("admin_id", uint(aid))
+			}
+			if ar, ok := claims["admin_role"].(string); ok {
+				c.Set("admin_role", ar)
+			}
 		}
 		c.Next()
 	}

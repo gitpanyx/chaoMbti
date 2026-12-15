@@ -1,6 +1,6 @@
 <!--
   home.vue - 潮汕人格 · 产品首页
-  潮汕主题门面：鉴定入口 / 阿茶叔茶铺 / 人格合盘 / 人格图鉴 / 开发者模式
+  潮汕主题门面：鉴定入口 / 活头仔的小馆 / 人格合盘 / 人格图鉴 / 开发者模式
 -->
 <template>
   <view class="home">
@@ -29,8 +29,8 @@
         <view class="feature-card" @tap="goTeashop">
           <view class="feature-icon-wrap teashop">🫖</view>
           <view class="feature-text">
-            <text class="feature-title">阿茶叔茶铺</text>
-            <text class="feature-desc">摆茶话 · 讲古 · 教潮汕话</text>
+            <text class="feature-title">{{ persona.shopName }}</text>
+            <text class="feature-desc">{{ ui.homeFeatureDesc }}</text>
           </view>
           <text class="feature-arrow">›</text>
         </view>
@@ -69,36 +69,50 @@
       </scroll-view>
     </view>
 
-    <!-- 开发者模式 -->
-    <view class="dev-entry" @tap="goDev">
+    <!-- 开发者模式（仅对拥有 dev:access 权限的管理员可见，C 端用户不显示） -->
+    <view class="dev-entry" v-if="devState === 'granted'" @tap="goDev">
       <text class="dev-text">🛠 开发者模式（系统概览 / 管理后台 / 接口管理）</text>
       <text class="dev-arrow">›</text>
     </view>
 
     <view class="footer">
-      <text class="footer-text">茶薄人情厚 · Made with uni-app + Go</text>
+      <text class="footer-text">{{ persona.footerSlogan }}</text>
     </view>
   </view>
 </template>
 
 <script setup>
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { request } from '@/utils/request.js'
+import { persona, ui } from '@/utils/ip.js'
+import { devEntryState, checkDevAccess } from '@/utils/adminGuard.js'
 
 const statusBarHeight = ref(20)
+
+// 开发者模式入口状态：hidden（隐藏，含 C 端用户）/ granted（管理员已授权）
+const devState = ref('hidden')
+
+/** 刷新开发者模式入口状态：仅管理员会话才向后端权威确认，其余一律隐藏 */
+async function refreshDevState() {
+  if (devEntryState() !== 'granted') {
+    devState.value = 'hidden'
+    return
+  }
+  devState.value = (await checkDevAccess()) ? 'granted' : 'hidden'
+}
 
 // 人格图鉴兜底数据（接口不可用时展示）
 const fallbackLabels = [
   { key: '咸涩佬', desc: '一分钱能攥出汗' },
-  { key: '大奅嘴', desc: '人形自走吹风机' },
-  { key: '柴浪', desc: '反射弧绕地球两圈' },
+  { key: '大炮嘴', desc: '人形自走吹风机' },
+  { key: '大柴', desc: '反射弧绕地球两圈' },
   { key: '猴囝心性', desc: '急性子晚期' },
   { key: '大细目', desc: '双标艺术家' },
   { key: '阴心人', desc: '表里不一的高手' },
   { key: '大头好脸', desc: '面子比命贵' },
-  { key: '无浪', desc: '怂字从心' },
-  { key: '经钻仔', desc: '人精中的战斗精' },
+  { key: '怂仔', desc: '怂字从心' },
+  { key: '精钻仔', desc: '人精中的战斗精' },
   { key: '硬虎', desc: '十台拖拉机拉不回' }
 ]
 const labels = ref(fallbackLabels)
@@ -124,6 +138,11 @@ onLoad(() => {
     statusBarHeight.value = 20
   }
   fetchLabels()
+})
+
+// 每次显示时刷新（如从管理员登录页返回后即时更新入口）
+onShow(() => {
+  refreshDevState()
 })
 </script>
 

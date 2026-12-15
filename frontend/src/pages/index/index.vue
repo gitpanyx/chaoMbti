@@ -85,6 +85,8 @@ import { onLoad } from '@dcloudio/uni-app'
 import { useAuthStore } from '@/stores/auth.js'
 import { useAppStore } from '@/stores/app.js'
 import { request, BASE_URL } from '@/utils/request.js'
+import { guardDevPage } from '@/utils/adminGuard.js'
+import { clearAdminSession } from '@/utils/adminRequest.js'
 
 // ==================== Pinia Stores ====================
 
@@ -209,6 +211,8 @@ const goMbti = () => {
 /** 退出登录：清除 Token、状态，跳转登录页 */
 const handleLogout = () => {
   authStore.clearToken()
+  // C 端退出登录时一并清除管理员会话，避免开发者模式跟随会话残留
+  clearAdminSession()
   appStore.resetAll()
   userLists.value = []
   uni.redirectTo({ url: '/pages/login/login' })
@@ -216,12 +220,14 @@ const handleLogout = () => {
 
 // ==================== 初始化 ====================
 
-onLoad(() => {
+onLoad(async () => {
   // 未登录则跳转到登录页
   if (!authStore.loggedIn) {
     uni.redirectTo({ url: '/pages/login/login' })
     return
   }
+  // 开发者模式访问守卫：无 dev:access 权限则返回
+  if (!(await guardDevPage())) return
   // 已登录则加载数据
   fetchUserInfo()
   fetchDashboard()

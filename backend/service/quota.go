@@ -39,6 +39,40 @@ func IsManualDegrade(userKey string) bool {
 	return manualDegrade[userKey]
 }
 
+// defaultQuotaPolicy 以 config.AI（环境变量默认值）构造初始策略
+func defaultQuotaPolicy() model.QuotaPolicy {
+	ai := config.Load().AI
+	return model.QuotaPolicy{
+		ID:                1,
+		DailyBudgetYuan:   ai.DailyBudgetYuan,
+		DegradeRatio:      ai.DegradeRatio,
+		DegradedMaxTokens: ai.DegradedMaxTokens,
+		DegradeModel:      ai.DegradeModel,
+		RateLimitPerMin:   ai.RateLimitPerMin,
+	}
+}
+
+// GetQuotaPolicy 读取全局额度策略（单行记录）；数据库未就绪或表为空时以 config 默认值兜底
+func GetQuotaPolicy() model.QuotaPolicy {
+	def := defaultQuotaPolicy()
+	if database.DB == nil {
+		return def
+	}
+	var p model.QuotaPolicy
+	if err := database.DB.First(&p, 1).Error; err == nil {
+		return p
+	}
+	// 首次访问：落库初始化默认策略
+	database.DB.Create(&def)
+	return def
+}
+
+// SaveQuotaPolicy 保存全局额度策略（单行 upsert）
+func SaveQuotaPolicy(p model.QuotaPolicy) error {
+	p.ID = 1
+	return database.DB.Save(&p).Error
+}
+
 // dateLayout 用量按天聚合使用的日期格式
 const dateLayout = "2006-01-02"
 
@@ -98,31 +132,34 @@ type QuotaState struct {
 	MaxTokens int     // 实际使用的输出上限
 }
 
-// CheckQuota 依据今日已用成本判定：未超预算放行；超过降级比例则降级；超过预算则限流
+// CheckQuota 依据今日已用成本判定：未超预算放行；超过降级比例则降级；超过预算则限流。
+// 预算 / 降级阈值 / 降级模型 / 输出上限均取自可配置的额度策略（管理后台在线调整）。
 func CheckQuota(c *gin.Context, cfg *config.Config, baseModel string, baseMaxTokens int) QuotaState {
-	ai := cfg.AI
+	policy := GetQuotaPolicy()
 	key := IdentityKey(c)
 	used := GetTodayUsage(key).CostYuan
 
 	st := QuotaState{
 		Used:      used,
-		Budget:    ai.DailyBudgetYuan,
+		Budget:    policy.DailyBudgetYuan,
 		Model:     baseModel,
 		MaxTokens: baseMaxTokens,
 	}
 
-	// 超过每日预算：直接限流
-	if used >= ai.DailyBudgetYuan {
+	// 预算 <= 0 视为不限制
+	if policy.DailyBudgetYuan > 0 && used >= policy.DailyBudgetYuan {
 		st.Allowed = false
 		return st
 	}
 
 	// 达到降级阈值，或用户手动开启省流模式：换更便宜模型 + 缩短输出
-	if used >= ai.DailyBudgetYuan*ai.DegradeRatio || IsManualDegrade(key) {
+	if (policy.DailyBudgetYuan > 0 && used >= policy.DailyBudgetYuan*policy.DegradeRatio) || IsManualDegrade(key) {
 		st.Degraded = true
-		st.MaxTokens = ai.DegradedMaxTokens
-		if ai.DegradeModel != "" {
-			st.Model = ai.DegradeModel
+		if policy.DegradedMaxTokens > 0 {
+			st.MaxTokens = policy.DegradedMaxTokens
+		}
+		if policy.DegradeModel != "" {
+			st.Model = policy.DegradeModel
 		}
 	}
 

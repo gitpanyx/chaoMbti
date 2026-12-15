@@ -12,7 +12,7 @@
       <view class="glass-card">
         <view class="header">
           <text class="title">潮汕人格</text>
-          <text class="subtitle">10 种方言性格 · 阿茶叔陪你摆茶话</text>
+          <text class="subtitle">{{ ui.loginSubtitle }}</text>
         </view>
         <button class="btn-primary" :disabled="loading" @tap="handleLogin">
           {{ loading ? '进入中...' : '开始体验' }}
@@ -31,6 +31,8 @@
 <script setup>
 import { ref } from 'vue'
 import { wxLogin } from '@/utils/auth.js'
+import { clearAdminSession } from '@/utils/adminRequest.js'
+import { ui } from '@/utils/ip.js'
 
 const loading = ref(false)
 
@@ -45,6 +47,9 @@ const handleLogin = async () => {
   loading.value = false
 
   if (result.success) {
+    // C 端登录成功即代表当前以 C 端身份使用，清除可能残留的管理员会话，
+    // 确保「开发者模式」只在该浏览器通过管理员登录后才出现。
+    clearAdminSession()
     uni.switchTab({ url: '/pages/home/home' })
     return
   }

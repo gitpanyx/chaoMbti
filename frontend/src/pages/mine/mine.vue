@@ -27,35 +27,37 @@
       </view>
       <view class="menu-item" @tap="goTeashop">
         <text class="menu-icon">🫖</text>
-        <text class="menu-label">阿茶叔茶铺</text>
+        <text class="menu-label">{{ persona.shopName }}</text>
         <text class="menu-arrow">›</text>
       </view>
     </view>
 
-    <!-- 开发者模式 -->
-    <view class="group-title">开发者模式</view>
-    <view class="menu-group">
-      <view class="menu-item" @tap="goIndex">
-        <text class="menu-icon">📊</text>
-        <text class="menu-label">系统概览</text>
-        <text class="menu-arrow">›</text>
+    <!-- 开发者模式（仅对拥有 dev:access 权限的管理员可见，C 端用户不显示） -->
+    <template v-if="devState === 'granted'">
+      <view class="group-title">开发者模式</view>
+      <view class="menu-group">
+        <view class="menu-item" @tap="goIndex">
+          <text class="menu-icon">📊</text>
+          <text class="menu-label">系统概览</text>
+          <text class="menu-arrow">›</text>
+        </view>
+        <view class="menu-item" @tap="goAdmin">
+          <text class="menu-icon">⚙️</text>
+          <text class="menu-label">管理后台</text>
+          <text class="menu-arrow">›</text>
+        </view>
+        <view class="menu-item" @tap="goApiManager">
+          <text class="menu-icon">🔌</text>
+          <text class="menu-label">接口管理</text>
+          <text class="menu-arrow">›</text>
+        </view>
+        <view class="menu-item" @tap="goProjects">
+          <text class="menu-icon">📦</text>
+          <text class="menu-label">我的项目</text>
+          <text class="menu-arrow">›</text>
+        </view>
       </view>
-      <view class="menu-item" @tap="goAdmin">
-        <text class="menu-icon">⚙️</text>
-        <text class="menu-label">管理后台</text>
-        <text class="menu-arrow">›</text>
-      </view>
-      <view class="menu-item" @tap="goApiManager">
-        <text class="menu-icon">🔌</text>
-        <text class="menu-label">接口管理</text>
-        <text class="menu-arrow">›</text>
-      </view>
-      <view class="menu-item" @tap="goProjects">
-        <text class="menu-icon">📦</text>
-        <text class="menu-label">我的项目</text>
-        <text class="menu-arrow">›</text>
-      </view>
-    </view>
+    </template>
 
     <button class="logout-btn" @tap="logout">退出登录</button>
   </view>
@@ -66,9 +68,23 @@ import { ref, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useAuthStore } from '@/stores/auth.js'
 import { request } from '@/utils/request.js'
+import { persona } from '@/utils/ip.js'
+import { devEntryState, checkDevAccess } from '@/utils/adminGuard.js'
+import { clearAdminSession } from '@/utils/adminRequest.js'
 
 const authStore = useAuthStore()
 const profile = ref({})
+
+// 开发者模式入口状态：hidden（隐藏，含 C 端用户）/ granted（管理员已授权）
+const devState = ref('hidden')
+
+async function refreshDevState() {
+  if (devEntryState() !== 'granted') {
+    devState.value = 'hidden'
+    return
+  }
+  devState.value = (await checkDevAccess()) ? 'granted' : 'hidden'
+}
 
 const nickname = computed(() => profile.value.nickname || authStore.userInfo.nickname || '潮汕后生仔')
 const subText = computed(() => {
@@ -95,6 +111,8 @@ const goProjects = () => uni.navigateTo({ url: '/pages/projects/projects' })
 
 const logout = () => {
   authStore.clearToken()
+  // C 端退出登录时一并清除管理员会话，避免开发者模式跟随会话残留
+  clearAdminSession()
   profile.value = {}
   uni.redirectTo({ url: '/pages/login/login' })
 }
@@ -105,6 +123,7 @@ onShow(() => {
     return
   }
   fetchUserInfo()
+  refreshDevState()
 })
 </script>
 

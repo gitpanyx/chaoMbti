@@ -1,6 +1,6 @@
 <!--
-  teashop.vue - 阿茶叔茶铺（多主题 AI 对话）
-  主题：摆茶话 / 讲古 / 教潮汕话 / 评工夫茶
+  teashop.vue - 活头仔的小馆（多主题 AI 对话）
+  IP 文案统一来自 backend/config/ip.config.json（见 @/utils/ip.js）
 -->
 <template>
   <view class="teashop">
@@ -12,8 +12,8 @@
     <view class="shop-head">
       <view class="shop-avatar">🫖</view>
       <view class="shop-info">
-        <text class="shop-name">阿茶叔的茶铺</text>
-        <text class="shop-desc">茶薄人情厚 · 坐下食杯茶</text>
+        <text class="shop-name">{{ persona.shopName }}</text>
+        <text class="shop-desc">{{ persona.slogan }}</text>
       </view>
     </view>
 
@@ -54,7 +54,7 @@
         </view>
         <view v-if="loading" class="chat-msg assistant">
           <text class="msg-avatar">🫖</text>
-          <view class="msg-content typing">阿茶叔正在泡茶思考中...</view>
+          <view class="msg-content typing">{{ persona.typingText }}</view>
         </view>
         <view class="chat-bottom-space"></view>
       </view>
@@ -79,14 +79,10 @@ import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { request } from '@/utils/request.js'
 import { fetchQuota, setQuotaDegrade } from '@/utils/quota.js'
+import { persona, topics as ipTopics, topicByKey } from '@/utils/ip.js'
 
-// 话题兜底数据
-const fallbackTopics = [
-  { key: 'chat', name: '摆茶话', desc: '和茶铺老板聊心事、唠家常' },
-  { key: 'history', name: '讲古', desc: '听阿茶叔讲潮汕典故与趣闻' },
-  { key: 'dialect', name: '教潮汕话', desc: '跟阿茶叔学几句地道潮汕话' },
-  { key: 'tea', name: '评工夫茶', desc: '聊聊工夫茶的门道与讲究' }
-]
+// 话题兜底数据（来自 IP 配置源）
+const fallbackTopics = ipTopics.map(t => ({ key: t.key, name: t.name, desc: t.desc }))
 const topics = ref(fallbackTopics)
 const currentTopic = ref('chat')
 
@@ -121,20 +117,8 @@ async function toggleDegrade() {
   }
 }
 
-const placeholderMap = {
-  chat: '跟阿茶叔摆摆茶话...',
-  history: '想听哪段潮汕故事？',
-  dialect: '想学哪句潮汕话？',
-  tea: '聊聊工夫茶的门道...'
-}
-const placeholder = computed(() => placeholderMap[currentTopic.value] || '跟阿茶叔聊聊...')
-
-const greetingMap = {
-  chat: '来，坐。食杯茶先。今日有咩心事欲共阿叔讲？（有什么心事想跟阿叔说？）',
-  history: '想听古？阿叔这肚子里的潮汕故事，三日三夜讲不完。你想听红头船下南洋，还是牌坊街的旧事？',
-  dialect: '想学潮汕话？阿叔教你。你想学哪方面的——打招呼、食饭，还是做生意用的？',
-  tea: '来评茶。你平时食乜茶？（你平时喝什么茶？）凤凰单丛、蜜兰香，还是鸭屎香？'
-}
+// 输入框占位与首次招呼语（均来自 IP 配置源）
+const placeholder = computed(() => topicByKey(currentTopic.value).placeholder)
 
 const loadTopics = async () => {
   const res = await request('/api/v1/personality/topics', 'GET')
@@ -154,7 +138,7 @@ const switchTopic = (key) => {
 const pushGreeting = (key) => {
   histories.value[key] = histories.value[key] || []
   if (histories.value[key].length === 0) {
-    histories.value[key].push({ role: 'assistant', content: greetingMap[key] || greetingMap.chat })
+    histories.value[key].push({ role: 'assistant', content: topicByKey(key).greeting })
   }
 }
 
@@ -186,7 +170,7 @@ const send = async () => {
     // 额度耗尽 / 限流等后端错误提示
     list.push({ role: 'assistant', content: res.data.msg })
   } else {
-    list.push({ role: 'assistant', content: '后生仔，茶铺今日信号唔好，你等一下再来讲～（网络出了点问题，稍后再试）' })
+    list.push({ role: 'assistant', content: '后生仔，今日信号唔好，你等一下再来讲～（网络出了点问题，稍后再试）' })
   }
 
   refreshQuota()

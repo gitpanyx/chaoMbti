@@ -115,6 +115,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { BASE_URL, request } from '@/utils/request.js'
+import { guardDevPage } from '@/utils/adminGuard.js'
 
 // ==================== 常量 ====================
 
@@ -363,7 +364,9 @@ const autoCheckDb = async () => {
 
 // ==================== 初始化 ====================
 
-onMounted(() => {
+onMounted(async () => {
+  // 开发者模式访问守卫：无 dev:access 权限则返回
+  if (!(await guardDevPage())) return
   checkBackendStatus()
   autoCheckDb()
 })

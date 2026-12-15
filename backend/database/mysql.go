@@ -4,11 +4,13 @@ package database
 import (
 	"fmt"
 	"log"
+	"os"
 	"strings"
 
 	"mini-app-backend/config"
 	"mini-app-backend/model"
 
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -37,6 +39,20 @@ func Init(cfg *config.Config) {
 		&model.Assessment{}, // 潮汕人格测评记录
 		&model.Relation{},   // 人格合盘记录
 		&model.TokenUsage{}, // AI 每日用量与成本
+		&model.Admin{},      // 后台管理员账号
+		&model.Role{},       // 后台角色
+
+		&model.PersonalityLabel{},   // 内容配置：人格标签
+		&model.AssessmentQuestion{}, // 内容配置：测评题库
+		&model.IPTopic{},            // 内容配置：话题
+		&model.PromptBlock{},        // 内容配置：提示词片段
+		&model.AICallLog{},          // 看板：AI 调用明细（成本 / 性能）
+
+		&model.EvalCase{},       // 评测：用例
+		&model.EvalBatch{},      // 评测：跑批汇总
+		&model.EvalCaseResult{}, // 评测：单用例结果
+
+		&model.QuotaPolicy{}, // AI 额度策略（管理后台可配置）
 	); err != nil {
 		log.Fatalf("Failed to migrate: %v", err)
 	}
@@ -44,6 +60,10 @@ func Init(cfg *config.Config) {
 	// 种子数据：仅当表为空时插入
 	seedDashboardData()
 	seedApiDefinitions()
+	seedRole()
+	seedAdmin()
+	seedIPContent()
+	seedQuotaPolicy()
 
 	log.Println("Database connected & migrated successfully")
 }
@@ -229,4 +249,153 @@ response.msg = "ok";`,
 
 	DB.Create(&defs)
 	log.Println("API definitions seed data inserted")
+}
+
+// seedAdmin 首次启动时按环境变量创建一个默认管理员（仅当 admins 表为空）
+func seedAdmin() {
+	var count int64
+	DB.Model(&model.Admin{}).Count(&count)
+	if count > 0 {
+		return
+	}
+
+	username := os.Getenv("ADMIN_USERNAME")
+	password := os.Getenv("ADMIN_PASSWORD")
+	if username == "" || password == "" {
+		log.Println("未设置 ADMIN_USERNAME / ADMIN_PASSWORD，跳过管理员种子创建")
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		log.Printf("管理员密码哈希失败: %v", err)
+		return
+	}
+	if err := DB.Create(&model.Admin{Username: username, PasswordHash: string(hash), Nickname: "超级管理员", RoleKey: "super", Status: 1}).Error; err != nil {
+		log.Printf("管理员种子创建失败: %v", err)
+		return
+	}
+	log.Printf("已创建默认管理员: %s", username)
+}
+
+// seedRole 创建内置角色，并确保至少存在一个 super 管理员
+func seedRole() {
+	builtin := []model.Role{
+		{Key: "super", Name: "超级管理员", Permissions: "[]", Builtin: true},
+		{Key: "ops", Name: "运营", Permissions: `["dashboard","user:read","user:write","usage:read","content:manage","eval:manage"]`, Builtin: true},
+		{Key: "viewer", Name: "只读", Permissions: `["dashboard","user:read","usage:read"]`, Builtin: true},
+	}
+	for i := range builtin {
+		var cnt int64
+		DB.Model(&model.Role{}).Where("`key` = ?", builtin[i].Key).Count(&cnt)
+		if cnt == 0 {
+			DB.Create(&builtin[i])
+		}
+	}
+
+	// 确保至少有一个 super 管理员：若一个都没有，把最早的管理员提升为 super
+	var superCnt int64
+	DB.Model(&model.Admin{}).Where("role_key = ?", "super").Count(&superCnt)
+	if superCnt == 0 {
+		var first model.Admin
+		if err := DB.Order("id ASC").First(&first).Error; err == nil {
+			DB.Model(&first).Update("role_key", "super")
+			log.Printf("已将管理员 %s 提升为超级管理员", first.Username)
+		}
+	}
+}
+
+// seedIPContent 初始化内容配置（人格标签 / 测评题目 / 话题 / 提示词片段），仅当对应表为空
+func seedIPContent() {
+	// 人格标签
+	var labelCnt int64
+	DB.Model(&model.PersonalityLabel{}).Count(&labelCnt)
+	if labelCnt == 0 {
+		labels := make([]model.PersonalityLabel, 0, len(config.LabelOrder))
+		for i, key := range config.LabelOrder {
+			info, ok := config.AllPersonalityLabels[key]
+			if !ok {
+				continue
+			}
+			labels = append(labels, model.PersonalityLabel{
+				LabelKey:    info.Key,
+				Name:        info.Name,
+				Description: info.Desc,
+				Scene:       info.Scene,
+				Traits:      info.Traits,
+				Advice:      info.Advice,
+				Sort:        i,
+			})
+		}
+		if len(labels) > 0 {
+			DB.Create(&labels)
+		}
+	}
+
+	// 测评题库
+	var qCnt int64
+	DB.Model(&model.AssessmentQuestion{}).Count(&qCnt)
+	if qCnt == 0 {
+		seeds := config.DefaultQuestions()
+		qs := make([]model.AssessmentQuestion, 0, len(seeds))
+		for _, s := range seeds {
+			qs = append(qs, model.AssessmentQuestion{Seq: s.Seq, Question: s.Question, OptionA: s.OptionA, OptionB: s.OptionB, OptionC: s.OptionC})
+		}
+		if len(qs) > 0 {
+			DB.Create(&qs)
+		}
+	}
+
+	// 话题
+	var topicCnt int64
+	DB.Model(&model.IPTopic{}).Count(&topicCnt)
+	if topicCnt == 0 {
+		topics := make([]model.IPTopic, 0, len(config.IP().Topics))
+		for i, t := range config.IP().Topics {
+			topics = append(topics, model.IPTopic{
+				TopicKey:    t.Key,
+				Name:        t.Name,
+				Description: t.Desc,
+				Intro:       t.Intro,
+				Placeholder: t.Placeholder,
+				Greeting:    t.Greeting,
+				Sort:        i,
+			})
+		}
+		if len(topics) > 0 {
+			DB.Create(&topics)
+		}
+	}
+
+	// 提示词片段
+	var blockCnt int64
+	DB.Model(&model.PromptBlock{}).Count(&blockCnt)
+	if blockCnt == 0 {
+		blocks := make([]model.PromptBlock, 0)
+		for _, b := range config.DefaultPromptBlocks() {
+			blocks = append(blocks, model.PromptBlock{BlockKey: b.Key, Name: b.Name, Description: b.Description, Content: b.Content})
+		}
+		if len(blocks) > 0 {
+			DB.Create(&blocks)
+		}
+	}
+}
+
+// seedQuotaPolicy 初始化 AI 额度策略（单行 ID=1），仅当表为空时以环境变量默认值写入
+func seedQuotaPolicy() {
+	var cnt int64
+	DB.Model(&model.QuotaPolicy{}).Count(&cnt)
+	if cnt > 0 {
+		return
+	}
+	ai := config.Load().AI
+	DB.Create(&model.QuotaPolicy{
+		ID:                1,
+		DailyBudgetYuan:   ai.DailyBudgetYuan,
+		DegradeRatio:      ai.DegradeRatio,
+		DegradedMaxTokens: ai.DegradedMaxTokens,
+		DegradeModel:      ai.DegradeModel,
+		RateLimitPerMin:   ai.RateLimitPerMin,
+	})
+	log.Println("Quota policy seed data inserted")
 }

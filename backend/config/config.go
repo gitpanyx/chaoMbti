@@ -51,6 +51,14 @@ type AIConfig struct {
 	DegradePriceInputPerM  float64 // 降级模型输入单价（元/百万 token）
 	DegradePriceOutputPerM float64 // 降级模型输出单价（元/百万 token）
 	RateLimitPerMin        int     // 每身份每分钟最大请求数（限流防刷）
+
+	// 评测（harness）相关
+	EvalModel          string  // LLM 裁判使用的模型（默认更便宜的模型）
+	EvalSampleRatio    float64 // 规则通过的用例中送裁判的抽样比例（0~1）
+	EvalSampleMax      int     // 单批抽样送裁判的条数上限
+	EvalJudgeBatch     int     // 每次裁判请求携带的用例条数（批量提问省 token）
+	EvalJudgeMaxTokens int     // 裁判单次输出 token 上限
+	EvalDailyCostLimit float64 // 评测跑批每日花费上限（元），达到后停止抽样跑批；<=0 表示不限制
 }
 
 // PriceFor 返回指定模型对应的（输入, 输出）单价（元/百万 token）
@@ -94,6 +102,14 @@ func Load() *Config {
 			DegradePriceInputPerM:  getEnvFloat("AI_DEGRADE_PRICE_INPUT_PER_M", 2.2),
 			DegradePriceOutputPerM: getEnvFloat("AI_DEGRADE_PRICE_OUTPUT_PER_M", 8.6),
 			RateLimitPerMin:        getEnvInt("AI_RATE_LIMIT_PER_MIN", 10),
+
+			// 评测（harness）：裁判默认用更便宜的 flash 模型，抽样省 token
+			EvalModel:          getEnv("EVAL_MODEL", "deepseek-flash"),
+			EvalSampleRatio:    getEnvFloat("EVAL_SAMPLE_RATIO", 0.1),
+			EvalSampleMax:      getEnvInt("EVAL_SAMPLE_MAX", 30),
+			EvalJudgeBatch:     getEnvInt("EVAL_JUDGE_BATCH", 5),
+			EvalJudgeMaxTokens: getEnvInt("EVAL_JUDGE_MAX_TOKENS", 1024),
+			EvalDailyCostLimit: getEnvFloat("EVAL_DAILY_COST_LIMIT", 0.5),
 		},
 	}
 }

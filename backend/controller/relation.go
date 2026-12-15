@@ -7,22 +7,22 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"mini-app-backend/config"
 	"mini-app-backend/database"
 	"mini-app-backend/model"
+	"mini-app-backend/service"
 )
 
 // labelAxis 每个人格在 4 个维度上的坐标：{金钱(抠↔阔), 表达(内敛↔张扬), 节奏(慢↔急), 心思(直↔深)}
 var labelAxis = map[string][4]float64{
 	"咸涩佬":  {-2, -1, 0, 1},
-	"大奅嘴":  {1, 2, 1, -1},
-	"柴浪":   {0, -2, -2, 0},
+	"大炮嘴":  {1, 2, 1, -1},
+	"大柴":   {0, -2, -2, 0},
 	"猴囝心性": {0, 1, 2, -1},
 	"大细目":  {0, 1, 0, 0},
 	"阴心人":  {1, -2, 0, 2},
 	"大头好脸": {2, 2, 0, -1},
-	"无浪":   {0, -2, -1, -1},
-	"经钻仔":  {1, 0, 1, 2},
+	"怂仔":   {0, -2, -1, -1},
+	"精钻仔":  {1, 0, 1, 2},
 	"硬虎":   {0, 1, 1, 0},
 }
 
@@ -119,31 +119,22 @@ func ListRelations(c *gin.Context) {
 
 // GetLabels 返回全部人格标签元信息（供图鉴 / 合盘选择使用）
 func GetLabels(c *gin.Context) {
-	keys := make([]string, 0, len(config.AllPersonalityLabels))
-	for k := range config.AllPersonalityLabels {
-		keys = append(keys, k)
-	}
-	// 固定顺序，保证前端展示稳定
-	order := []string{"咸涩佬", "大奅嘴", "柴浪", "猴囝心性", "大细目", "阴心人", "大头好脸", "无浪", "经钻仔", "硬虎"}
-	list := make([]gin.H, 0, len(order))
-	for _, k := range order {
-		info, ok := config.AllPersonalityLabels[k]
-		if !ok {
-			continue
-		}
+	snapshot := service.IPContentSnapshot()
+	list := make([]gin.H, 0, len(snapshot.Labels))
+	for _, info := range snapshot.Labels {
 		list = append(list, gin.H{
-			"key":   k,
+			"key":   info.LabelKey,
 			"name":  info.Name,
-			"desc":  info.Desc,
+			"desc":  info.Description,
 			"scene": info.Scene,
 		})
 	}
-	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "ok", "data": gin.H{"list": list, "count": len(keys)}})
+	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "ok", "data": gin.H{"list": list, "count": len(list)}})
 }
 
 // labelName 返回人格的展示名
 func labelName(key string) string {
-	if info, ok := config.AllPersonalityLabels[key]; ok {
+	if info, ok := service.IPContentSnapshot().LabelMap[key]; ok {
 		return info.Name
 	}
 	return key

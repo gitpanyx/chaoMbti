@@ -221,6 +221,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { BASE_URL, request } from '@/utils/request.js'
+import { guardDevPage } from '@/utils/adminGuard.js'
 
 /** JSON 编辑器 placeholder 提示文本（避免 WXML 引号冲突，使用 Mustache 绑定） */
 const jsonHints = {
@@ -520,7 +521,9 @@ const toggleExpand = (def) => {
 
 // ==================== 初始化 ====================
 
-onMounted(() => {
+onMounted(async () => {
+  // 开发者模式访问守卫：无 dev:access 权限则返回
+  if (!(await guardDevPage())) return
   loadDefinitions()
 })
 </script>

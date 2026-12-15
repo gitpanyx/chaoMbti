@@ -22,7 +22,7 @@
     {
       "path": "pages/teashop/teashop",
       "style": {
-        "navigationBarTitleText": "阿茶叔茶铺"
+        "navigationBarTitleText": "活头仔的小馆"
       }
     },
     {
@@ -72,6 +72,19 @@
       "style": {
         "navigationBarTitleText": "ChatGPT"
       }
+    },
+    {
+      "path": "pages/admin-login/admin-login",
+      "style": {
+        "navigationBarTitleText": "管理员登录"
+      }
+    },
+    {
+      "path": "pages/admin-console/index",
+      "style": {
+        "navigationBarTitleText": "管理后台",
+        "navigationStyle": "custom"
+      }
     }
   ],
   "tabBar": {
@@ -95,7 +108,7 @@
       },
       {
         "pagePath": "pages/teashop/teashop",
-        "text": "阿茶叔",
+        "text": "活头仔",
         "iconPath": "static/tab/teacup.png",
         "selectedIconPath": "static/tab/teacup-active.png",
         "lazyLoad": true

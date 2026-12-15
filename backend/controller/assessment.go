@@ -12,6 +12,7 @@ import (
 	"mini-app-backend/config"
 	"mini-app-backend/database"
 	"mini-app-backend/model"
+	"mini-app-backend/service"
 )
 
 // scoreItem 单项人格维度得分
@@ -95,10 +96,11 @@ func ListAssessments(c *gin.Context) {
 
 // topScores 取分数最高的前 n 项
 func topScores(scores map[string]int, n int) []scoreItem {
+	labelMap := service.IPContentSnapshot().LabelMap
 	items := make([]scoreItem, 0, len(scores))
 	for k, v := range scores {
 		name := k
-		if info, ok := config.AllPersonalityLabels[k]; ok {
+		if info, ok := labelMap[k]; ok {
 			name = info.Name
 		}
 		items = append(items, scoreItem{Type: k, Name: name, Score: v})

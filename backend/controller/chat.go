@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -79,6 +80,7 @@ type streamChunk struct {
 
 // HandleChat 代理 DeepSeek API 聊天请求，支持流式和非流式两种模式
 func HandleChat(c *gin.Context) {
+	start := time.Now()
 	apiKey := os.Getenv("DEEPSEEK_API_KEY")
 	if apiKey == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "DEEPSEEK_API_KEY not set"})
@@ -93,16 +95,33 @@ func HandleChat(c *gin.Context) {
 
 	cfg := config.Load()
 	ai := cfg.AI
+	userKey := service.IdentityKey(c)
 
 	// 每日预算校验：超出则限流，接近上限则降级
 	quota := service.CheckQuota(c, cfg, ai.Model, ai.MaxTokensChatInt)
 	if !quota.Allowed {
+		service.LogAICall(service.CallRecord{
+			UserKey: userKey, Scene: service.SceneChat, Model: quota.Model,
+			Status:    service.CallStatusRateLimited,
+			LatencyMs: time.Since(start).Milliseconds(),
+		})
 		c.JSON(http.StatusTooManyRequests, gin.H{
 			"code": 429,
 			"msg":  "今日 AI 额度已用完，明天再来吧～",
 			"data": gin.H{"used": quota.Used, "budget": quota.Budget},
 		})
 		return
+	}
+
+	priceIn, priceOut := ai.PriceFor(quota.Model)
+
+	// fail 统一记录失败埋点（错误率是看板的核心指标之一）
+	fail := func(msg string) {
+		service.LogAICall(service.CallRecord{
+			UserKey: userKey, Scene: service.SceneChat, Model: quota.Model,
+			Status: service.CallStatusError, ErrorMsg: msg,
+			LatencyMs: time.Since(start).Milliseconds(), Degraded: quota.Degraded,
+		})
 	}
 
 	// 只携带最近若干条历史，降低 token 消耗
@@ -127,12 +146,14 @@ func HandleChat(c *gin.Context) {
 
 	body, err := json.Marshal(dsReq)
 	if err != nil {
+		fail("marshal request: " + err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to marshal request"})
 		return
 	}
 
 	httpReq, err := http.NewRequest("POST", ai.BaseURL, bytes.NewReader(body))
 	if err != nil {
+		fail("create request: " + err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create request"})
 		return
 	}
@@ -146,6 +167,7 @@ func HandleChat(c *gin.Context) {
 	client := &http.Client{Timeout: 180 * time.Second}
 	resp, err := client.Do(httpReq)
 	if err != nil {
+		fail("reach DeepSeek API: " + err.Error())
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to reach DeepSeek API: " + err.Error()})
 		return
 	}
@@ -154,6 +176,7 @@ func HandleChat(c *gin.Context) {
 	if resp.StatusCode != http.StatusOK {
 		respBody, _ := io.ReadAll(resp.Body)
 		log.Printf("DeepSeek API error (status %d): %s", resp.StatusCode, string(respBody))
+		fail(fmt.Sprintf("DeepSeek status %d: %s", resp.StatusCode, string(respBody)))
 		c.JSON(http.StatusBadGateway, gin.H{
 			"error":  "DeepSeek API returned an error",
 			"detail": string(respBody),
@@ -161,19 +184,27 @@ func HandleChat(c *gin.Context) {
 		return
 	}
 
-	// 读取响应并捕获 token 用量
-	var promptTokens, completionTokens int64
+	// 读取响应并捕获 token 用量与首字延迟
+	var promptTokens, completionTokens, ttftMs int64
 	if req.Stream {
-		promptTokens, completionTokens = handleStreamResponse(c, resp.Body)
+		promptTokens, completionTokens, ttftMs = handleStreamResponse(c, resp.Body)
 	} else {
 		promptTokens, completionTokens = handleNonStreamResponse(c, resp.Body)
 	}
 
 	// 记录用量与预估成本，用于每日预算控制
 	if promptTokens+completionTokens > 0 {
-		priceIn, priceOut := ai.PriceFor(quota.Model)
 		service.RecordUsage(service.IdentityKey(c), promptTokens, completionTokens, priceIn, priceOut)
 	}
+
+	// 看板埋点：成功调用
+	service.LogAICall(service.CallRecord{
+		UserKey: userKey, Scene: service.SceneChat, Model: quota.Model,
+		PromptTokens: promptTokens, CompletionTokens: completionTokens,
+		PriceIn: priceIn, PriceOut: priceOut,
+		LatencyMs: time.Since(start).Milliseconds(), TTFTMs: ttftMs,
+		Status: service.CallStatusOK, Degraded: quota.Degraded,
+	})
 }
 
 // handleNonStreamResponse 非流式：读取完整 JSON 响应，转为前端兼容格式
@@ -216,8 +247,8 @@ func handleNonStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
 	return result.Usage.PromptTokens, result.Usage.CompletionTokens
 }
 
-// handleStreamResponse 流式：将 DeepSeek 的 SSE 流实时转发给前端，并返回 token 用量
-func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
+// handleStreamResponse 流式：将 DeepSeek 的 SSE 流实时转发给前端，并返回 token 用量与首字延迟
+func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64) {
 
 	c.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	c.Writer.Header().Set("Cache-Control", "no-cache")
@@ -227,13 +258,14 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Streaming not supported"})
-		return 0, 0
+		return 0, 0, 0
 	}
 
 	encoder := json.NewEncoder(c.Writer)
 	reader := bufio.NewReader(body)
 
-	var promptTokens, completionTokens int64
+	streamStart := time.Now()
+	var promptTokens, completionTokens, firstTokenMs int64
 
 	for {
 		line, err := reader.ReadString('\n')
@@ -255,7 +287,7 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
 		if data == "[DONE]" {
 			encoder.Encode(streamChunk{Done: true})
 			flusher.Flush()
-			return promptTokens, completionTokens
+			return promptTokens, completionTokens, firstTokenMs
 		}
 
 		var chunk deepSeekStreamChunk
@@ -270,6 +302,10 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
 		}
 
 		for _, choice := range chunk.Choices {
+			// 首个增量内容到达即视为首字（TTFT），更贴近用户体感
+			if firstTokenMs == 0 && (choice.Delta.Content != "" || choice.Delta.ReasoningContent != "") {
+				firstTokenMs = time.Since(streamStart).Milliseconds()
+			}
 			if choice.Delta.ReasoningContent != "" {
 				encoder.Encode(streamChunk{R: choice.Delta.ReasoningContent})
 				flusher.Flush()
@@ -283,7 +319,7 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
 
 	encoder.Encode(streamChunk{Done: true})
 	flusher.Flush()
-	return promptTokens, completionTokens
+	return promptTokens, completionTokens, firstTokenMs
 }
 
 // truncateHistory 仅保留最近 limit 条消息，控制上下文长度以节省 token

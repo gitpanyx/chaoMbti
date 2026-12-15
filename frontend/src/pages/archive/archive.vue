@@ -10,7 +10,7 @@
 
     <view class="head">
       <text class="head-title">我的人格档案</text>
-      <text class="head-sub">你每一次的潮汕人格鉴定，阿茶叔都帮你记着</text>
+      <text class="head-sub">{{ ui.archiveSubtitle }}</text>
     </view>
 
     <!-- 加载中 -->
@@ -52,6 +52,7 @@
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { request } from '@/utils/request.js'
+import { ui } from '@/utils/ip.js'
 
 const list = ref([])
 const loading = ref(false)

@@ -10,6 +10,7 @@ import (
 	"mini-app-backend/config"
 	"mini-app-backend/database"
 	"mini-app-backend/router"
+	"mini-app-backend/service"
 )
 
 // main 程序主入口：加载配置 → 初始化数据库 → 注册路由 → 启动服务
@@ -35,6 +36,12 @@ func main() {
 
 	// 2. 连接数据库并执行自动迁移、种子数据
 	database.Init(cfg)
+
+	// 2.1 加载内容配置（人格标签/题库/话题/提示词片段）到内存缓存
+	service.LoadIPConfig()
+
+	// 2.2 启动 AI 调用明细的保留期清理
+	service.StartAICallLogRetention()
 
 	// 3. 注册所有 API 路由
 	r := router.Setup()

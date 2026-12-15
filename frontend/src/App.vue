@@ -8,7 +8,14 @@ import { wxLogin } from '@/utils/auth.js'
 import { useAuthStore } from '@/stores/auth.js'
 
 // 应用启动：自动静默登录
-onLaunch(async () => {
+onLaunch(async (options) => {
+  // 管理后台页面属于独立体系，不执行 C 端静默登录（避免误建游客账号）
+  const path = options?.path || ''
+  if (path.startsWith('pages/admin')) {
+    console.log('[App] 管理后台页面，跳过 C 端自动登录')
+    return
+  }
+
   console.log('App Launch — 自动登录中...')
   const authStore = useAuthStore()
 
