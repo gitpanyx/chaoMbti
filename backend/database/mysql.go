@@ -47,6 +47,7 @@ func Init(cfg *config.Config) {
 		&model.IPTopic{},            // 内容配置：话题
 		&model.PromptBlock{},        // 内容配置：提示词片段
 		&model.AICallLog{},          // 看板：AI 调用明细（成本 / 性能）
+		&model.RecognitionCache{},   // 多模态识别结果缓存（OCR / 回复，节省 token）
 
 		&model.EvalCase{},       // 评测：用例
 		&model.EvalBatch{},      // 评测：跑批汇总

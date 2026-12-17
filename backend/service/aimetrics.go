@@ -41,6 +41,7 @@ type CallRecord struct {
 	Status           string
 	ErrorMsg         string
 	Degraded         bool
+	Cached           bool // 命中缓存：true=本次未调用大模型、不消耗 token
 }
 
 // LogAICall 写入一条 AI 调用明细。任何失败只记日志，不影响主流程。
@@ -68,6 +69,7 @@ func LogAICall(r CallRecord) {
 		Status:           r.Status,
 		ErrorMsg:         truncateRunes(r.ErrorMsg, 250),
 		Degraded:         r.Degraded,
+		Cached:           r.Cached,
 	}
 	if err := database.DB.Create(&row).Error; err != nil {
 		log.Printf("记录 AI 调用明细失败: %v", err)

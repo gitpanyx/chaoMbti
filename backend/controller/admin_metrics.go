@@ -82,11 +82,19 @@ func AdminMetricsOverview(c *gin.Context) {
 		successRate = math.Round(float64(okCalls)/float64(totalCalls)*10000) / 100
 	}
 
+	// 缓存命中次数：命中缓存的调用不消耗 token（tokens / 成本均为 0），单列以便区分「消耗 token」与「走缓存」
+	var cachedCalls int64
+	database.DB.Model(&model.AICallLog{}).
+		Where("created_at >= ? AND cached = ?", start, true).
+		Count(&cachedCalls)
+
 	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "ok", "data": gin.H{
 		"total_calls":       totalCalls,
 		"ok_calls":          okCalls,
 		"error_calls":       errorCalls,
 		"rate_limited":      rateLimited,
+		"cached_calls":      cachedCalls,
+		"token_calls":       totalCalls - cachedCalls,
 		"success_rate":      successRate,
 		"prompt_tokens":     agg.PromptTokens,
 		"completion_tokens": agg.CompletionTokens,

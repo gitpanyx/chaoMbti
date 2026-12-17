@@ -72,10 +72,11 @@ type deepSeekStreamChunk struct {
 
 // streamChunk 发给前端的流式数据块
 type streamChunk struct {
-	C    string `json:"c,omitempty"`
-	R    string `json:"r,omitempty"`
-	Done bool   `json:"done,omitempty"`
-	Err  string `json:"err,omitempty"`
+	C      string `json:"c,omitempty"`
+	R      string `json:"r,omitempty"`
+	Done   bool   `json:"done,omitempty"`
+	Err    string `json:"err,omitempty"`
+	Cached bool   `json:"cached,omitempty"` // 命中缓存标记（done 块携带，表明本次未消耗 token）
 }
 
 // HandleChat 代理 DeepSeek API 聊天请求，支持流式和非流式两种模式
@@ -187,9 +188,9 @@ func HandleChat(c *gin.Context) {
 	// 读取响应并捕获 token 用量与首字延迟
 	var promptTokens, completionTokens, ttftMs int64
 	if req.Stream {
-		promptTokens, completionTokens, ttftMs = handleStreamResponse(c, resp.Body)
+		promptTokens, completionTokens, ttftMs, _ = handleStreamResponse(c, resp.Body)
 	} else {
-		promptTokens, completionTokens = handleNonStreamResponse(c, resp.Body)
+		promptTokens, completionTokens, _ = handleNonStreamResponse(c, resp.Body)
 	}
 
 	// 记录用量与预估成本，用于每日预算控制
@@ -207,12 +208,13 @@ func HandleChat(c *gin.Context) {
 	})
 }
 
-// handleNonStreamResponse 非流式：读取完整 JSON 响应，转为前端兼容格式
-func handleNonStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
+// handleNonStreamResponse 非流式：读取完整 JSON 响应，转为前端兼容格式。
+// 返回 token 用量与完整正文（正文用于多模态回复缓存）。
+func handleNonStreamResponse(c *gin.Context, body io.Reader) (int64, int64, string) {
 	respBody, err := io.ReadAll(body)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read response"})
-		return 0, 0
+		return 0, 0, ""
 	}
 
 	var result struct {
@@ -226,7 +228,7 @@ func handleNonStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
 	}
 	if err := json.Unmarshal(respBody, &result); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse response"})
-		return 0, 0
+		return 0, 0, ""
 	}
 
 	var content, reasoning string
@@ -244,11 +246,12 @@ func handleNonStreamResponse(c *gin.Context, body io.Reader) (int64, int64) {
 		},
 	})
 
-	return result.Usage.PromptTokens, result.Usage.CompletionTokens
+	return result.Usage.PromptTokens, result.Usage.CompletionTokens, content
 }
 
-// handleStreamResponse 流式：将 DeepSeek 的 SSE 流实时转发给前端，并返回 token 用量与首字延迟
-func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64) {
+// handleStreamResponse 流式：将 DeepSeek 的 SSE 流实时转发给前端，并返回 token 用量、首字延迟与完整正文。
+// 完整正文用于多模态回复缓存（缓存命中时可整段回放）。
+func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64, string) {
 
 	c.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	c.Writer.Header().Set("Cache-Control", "no-cache")
@@ -258,7 +261,7 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64) 
 	flusher, ok := c.Writer.(http.Flusher)
 	if !ok {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Streaming not supported"})
-		return 0, 0, 0
+		return 0, 0, 0, ""
 	}
 
 	encoder := json.NewEncoder(c.Writer)
@@ -266,6 +269,7 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64) 
 
 	streamStart := time.Now()
 	var promptTokens, completionTokens, firstTokenMs int64
+	var content strings.Builder
 
 	for {
 		line, err := reader.ReadString('\n')
@@ -287,7 +291,7 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64) 
 		if data == "[DONE]" {
 			encoder.Encode(streamChunk{Done: true})
 			flusher.Flush()
-			return promptTokens, completionTokens, firstTokenMs
+			return promptTokens, completionTokens, firstTokenMs, content.String()
 		}
 
 		var chunk deepSeekStreamChunk
@@ -311,6 +315,7 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64) 
 				flusher.Flush()
 			}
 			if choice.Delta.Content != "" {
+				content.WriteString(choice.Delta.Content)
 				encoder.Encode(streamChunk{C: choice.Delta.Content})
 				flusher.Flush()
 			}
@@ -319,7 +324,7 @@ func handleStreamResponse(c *gin.Context, body io.Reader) (int64, int64, int64) 
 
 	encoder.Encode(streamChunk{Done: true})
 	flusher.Flush()
-	return promptTokens, completionTokens, firstTokenMs
+	return promptTokens, completionTokens, firstTokenMs, content.String()
 }
 
 // truncateHistory 仅保留最近 limit 条消息，控制上下文长度以节省 token

@@ -21,6 +21,9 @@ func Setup() *gin.Engine {
 	// 全局 CORS 中间件
 	r.Use(middleware.Cors())
 
+	// 本地媒体静态服务（冒烟阶段）：/media/<file> → 后端运行目录下 storage/media
+	r.Static("/media", service.MediaDir)
+
 	// ==================== API v1 路由组（新版本，推荐） ====================
 	v1 := r.Group("/api/v1")
 	{
@@ -43,6 +46,11 @@ func Setup() *gin.Engine {
 		{
 			ai.POST("/chat", controller.HandleChat)
 			ai.POST("/personality/chat", controller.HandlePersonalityChat) // 潮汕人格AI聊天
+
+			// 多模态（冒烟阶段）：上传 / 图片取字 / 语音转文字
+			ai.POST("/media/upload", controller.UploadMedia)
+			ai.POST("/media/ocr", controller.OCRMedia)
+			ai.POST("/media/asr", controller.ASRMedia)
 		}
 
 		// 额度查询：可选鉴权，按同一身份返回今日剩余额度供前端展示（不占限流额度）

@@ -45,6 +45,9 @@ unpackage/
 # 微信开发者工具私有配置（含本机 appid / 本地设置）
 project.private.config.json
 
+# 本地上传的媒体文件（冒烟阶段本地磁盘存储，属运行时数据，不入库）
+backend/storage/
+
 # ---------------- 日志与调试输出 ----------------
 *.log
 *_stderr.txt

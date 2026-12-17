@@ -20,6 +20,10 @@ import { createSSRApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 
+// 打印本次前端部署（构建）时间，便于确认线上是否已更新到最新版本
+// __BUILD_TIME__ 由 vite.config.js 在构建时注入
+console.log(`[部署] 本次前端构建时间：${__BUILD_TIME__}`)
+
 /**
  * 创建应用实例
  * @returns {{ app: import('vue').App }} 包含 Vue 应用实例的对象

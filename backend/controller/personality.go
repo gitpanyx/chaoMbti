@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"mini-app-backend/config"
@@ -25,6 +26,7 @@ type PersonalityChatRequest struct {
 	Scores   map[string]int             `json:"scores"`
 	Messages []PersonalityMessage       `json:"messages"`
 	Stream   bool                       `json:"stream"`
+	Source   string                     `json:"source"` // 多模态来源：image（图片取字）/ voice（语音转写），用于追加理解与建议指令
 }
 
 // PersonalityMessage 人格聊天消息
@@ -75,6 +77,21 @@ func HandlePersonalityChat(c *gin.Context) {
 		topicKey = req.Topic
 	}
 
+	// 多模态回复缓存：同一识别文本 + 同一话题（图片取字 / 语音转写）直接回放上次回复，省 token。
+	// 命中时既不调用大模型也不占用当日额度（本次不消耗 token）。
+	replyKey := buildReplyCacheKey(req)
+	if replyKey != "" {
+		if reply, _, ok := service.GetCache(service.CacheKindReply, replyKey); ok {
+			service.LogAICall(service.CallRecord{
+				UserKey: userKey, Scene: scene, Topic: topicKey, Model: ai.Model,
+				Status:    service.CallStatusOK, Cached: true,
+				LatencyMs: time.Since(start).Milliseconds(),
+			})
+			replayCachedReply(c, req.Stream, reply)
+			return
+		}
+	}
+
 	// 每日预算校验：超出则限流，接近上限则降级
 	quota := service.CheckQuota(c, cfg, ai.Model, ai.MaxTokensPersonality)
 	if !quota.Allowed {
@@ -108,6 +125,11 @@ func HandlePersonalityChat(c *gin.Context) {
 		systemPrompt = service.BuildPersonalitySystemPrompt(req.Label, req.Answers, req.Scores)
 	} else {
 		systemPrompt = service.BuildTopicSystemPrompt(req.Topic)
+	}
+
+	// 多模态来源（图片取字 / 语音转写）：追加指令，让模型先判断内容大意再结合话题给出建议或提问
+	if ins := service.BuildMediaInsightInstruction(req.Source); ins != "" {
+		systemPrompt += "\n" + ins
 	}
 
 	// 组装消息：system + 最近历史（截断以节省 token）
@@ -171,12 +193,18 @@ func HandlePersonalityChat(c *gin.Context) {
 		return
 	}
 
-	// 读取响应并捕获 token 用量与首字延迟
+	// 读取响应并捕获 token 用量、首字延迟与完整正文
 	var promptTokens, completionTokens, ttftMs int64
+	var content string
 	if req.Stream {
-		promptTokens, completionTokens, ttftMs = handleStreamResponse(c, resp.Body)
+		promptTokens, completionTokens, ttftMs, content = handleStreamResponse(c, resp.Body)
 	} else {
-		promptTokens, completionTokens = handleNonStreamResponse(c, resp.Body)
+		promptTokens, completionTokens, content = handleNonStreamResponse(c, resp.Body)
+	}
+
+	// 缓存本次多模态回复，供同图 / 同文重复提问时直接复用（省 token）
+	if replyKey != "" && content != "" {
+		service.SetCache(service.CacheKindReply, replyKey, content, "deepseek")
 	}
 
 	// 记录用量与预估成本，用于每日预算控制
@@ -192,4 +220,53 @@ func HandlePersonalityChat(c *gin.Context) {
 		LatencyMs: time.Since(start).Milliseconds(), TTFTMs: ttftMs,
 		Status: service.CallStatusOK, Degraded: quota.Degraded,
 	})
+}
+
+// buildReplyCacheKey 生成多模态回复缓存键：
+// 仅当来源为图片取字 / 语音转写（source 非空）时启用；键由来源 + 话题 + 人格标签 + 本条识别文本组成。
+// 用户在确认弹窗里若修改过识别文本，键会随之变化，从而自然绕过旧缓存。
+func buildReplyCacheKey(req PersonalityChatRequest) string {
+	if req.Source == "" {
+		return ""
+	}
+	lastUser := ""
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			lastUser = req.Messages[i].Content
+			break
+		}
+	}
+	if strings.TrimSpace(lastUser) == "" {
+		return ""
+	}
+	return service.Sha256Hex(strings.Join([]string{req.Source, req.Topic, req.Label, lastUser}, "\x1f"))
+}
+
+// replayCachedReply 把缓存的回复按原协议回放给前端（流式走 NDJSON，非流式走 JSON），
+// 并在响应中标记 cached=true，表明本次数据来自缓存、未消耗 token。
+func replayCachedReply(c *gin.Context, stream bool, text string) {
+	if !stream {
+		c.JSON(http.StatusOK, gin.H{
+			"cached": true,
+			"choices": []gin.H{
+				{"message": gin.H{"content": text, "reasoning_content": ""}},
+			},
+		})
+		return
+	}
+
+	c.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	c.Writer.WriteHeader(http.StatusOK)
+
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		return
+	}
+	encoder := json.NewEncoder(c.Writer)
+	encoder.Encode(streamChunk{C: text})
+	flusher.Flush()
+	encoder.Encode(streamChunk{Done: true, Cached: true})
+	flusher.Flush()
 }

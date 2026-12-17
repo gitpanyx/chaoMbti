@@ -46,19 +46,29 @@
     </scroll-view>
 
     <!-- 对话区 -->
-    <scroll-view class="chat-body" scroll-y :scroll-into-view="'msg-' + (messages.length - 1)" :scroll-with-animation="true">
+    <scroll-view class="chat-body" scroll-y :scroll-into-view="scrollAnchor" :scroll-with-animation="true">
       <view class="chat-list">
         <view v-for="(msg, idx) in messages" :key="idx" :id="'msg-' + idx" class="chat-msg" :class="msg.role">
           <text v-if="msg.role === 'assistant'" class="msg-avatar">🫖</text>
           <view class="msg-content">{{ msg.content }}</view>
         </view>
-        <view v-if="loading" class="chat-msg assistant">
+        <!-- 流式输出气泡：逐字渲染中 -->
+        <view v-if="streaming && streamTopic === currentTopic" class="chat-msg assistant">
           <text class="msg-avatar">🫖</text>
-          <view class="msg-content typing">{{ persona.typingText }}</view>
+          <view v-if="streamText" class="msg-content">{{ streamText }}</view>
+          <view v-else class="msg-content typing">{{ persona.typingText }}</view>
         </view>
-        <view class="chat-bottom-space"></view>
+        <view id="chat-bottom-anchor" class="chat-bottom-space"></view>
       </view>
     </scroll-view>
+
+    <!-- 多模态工具条（冒烟阶段：图片取字 / 语音输入） -->
+    <view class="chat-toolbar">
+      <view class="tool-btn" :class="{ busy: mediaBusy || loading }" @tap="onPickImage">📷 取字</view>
+      <view class="tool-btn" :class="{ rec: recording }" @tap="onToggleRecord">
+        {{ recording ? '⏺ 停止' : '🎤 语音' }}
+      </view>
+    </view>
 
     <!-- 输入区 -->
     <view class="chat-input-row">
@@ -69,17 +79,41 @@
         confirm-type="send"
         @confirm="send"
       />
-      <button class="chat-send-btn" @tap="send" :disabled="!input.trim() || loading">发送</button>
+      <button v-if="loading" class="chat-send-btn stop-btn" @tap="stop">停止</button>
+      <button v-else class="chat-send-btn" @tap="send" :disabled="!input.trim()">发送</button>
+    </view>
+
+    <!-- 识别结果确认（可编辑）：确认后直接作为用户消息发给大模型思考 -->
+    <view v-if="confirmShow" class="confirm-mask">
+      <view class="confirm-card">
+        <text class="confirm-title">{{ confirmTitle }}</text>
+        <text class="confirm-tip">请确认识别内容是否正确，可直接修改：</text>
+        <textarea
+          class="confirm-textarea"
+          v-model="confirmText"
+          :maxlength="300"
+          placeholder="识别内容为空，可在此输入"
+        />
+        <view class="confirm-actions">
+          <view class="confirm-btn ghost" @tap="cancelConfirm">重来</view>
+          <view class="confirm-btn primary" @tap="acceptConfirm">正确，发送</view>
+        </view>
+      </view>
     </view>
   </view>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
-import { request } from '@/utils/request.js'
+import { ref, computed, nextTick } from 'vue'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
+import { request, BASE_URL } from '@/utils/request.js'
 import { fetchQuota, setQuotaDegrade } from '@/utils/quota.js'
+import { streamChat } from '@/utils/streamChat.js'
 import { persona, topics as ipTopics, topicByKey } from '@/utils/ip.js'
+import { chooseImage, uploadImage, ocrByUrl, asrUpload, createRecorder } from '@/utils/media.js'
+
+// 小馆聊天地址（流式走 NDJSON，见 utils/streamChat.js）
+const CHAT_URL = BASE_URL + '/api/v1/personality/chat'
 
 // 话题兜底数据（来自 IP 配置源）
 const fallbackTopics = ipTopics.map(t => ({ key: t.key, name: t.name, desc: t.desc }))
@@ -92,6 +126,22 @@ const messages = computed(() => histories.value[currentTopic.value] || [])
 
 const input = ref('')
 const loading = ref(false)
+
+// 流式输出状态
+const streaming = ref(false)    // 是否正在流式输出（控制流式气泡显隐）
+const streamText = ref('')      // 流式气泡当前文本（逐字增长）
+const streamTopic = ref('')     // 流式所属话题：切换话题时避免误显示
+let streamBuffer = ''           // 累积原始文本，结束时固化为正式消息
+let streamTask = null           // 当前流式任务 { abort, promise }
+
+// 滚动锚点：值变化即触发 scroll-view 滚到底部（跟随流式增长）
+const scrollAnchor = ref('')
+const scrollToBottom = () => {
+  scrollAnchor.value = ''
+  nextTick(() => {
+    scrollAnchor.value = 'chat-bottom-anchor'
+  })
+}
 
 // 今日剩余额度
 const quota = ref(null)
@@ -142,44 +192,206 @@ const pushGreeting = (key) => {
   }
 }
 
-const send = async () => {
-  const text = input.value.trim()
+// 追加一条助手消息（并滚动到底部）
+const pushAssistant = (topic, content) => {
+  const list = histories.value[topic] || (histories.value[topic] = [])
+  list.push({ role: 'assistant', content })
+  scrollToBottom()
+}
+
+// 把流式缓冲固化为一条正式消息（正常结束 / 用户中断时调用，保留已生成内容）
+const commitStream = (topic) => {
+  if (streamBuffer) pushAssistant(topic, streamBuffer)
+  streamBuffer = ''
+  streamText.value = ''
+}
+
+// 错误文案：后端业务提示（中文，如额度耗尽）原样展示；网络层错误给 IP 兜底话术
+const errorText = (err) => {
+  const msg = (err && err.message) || ''
+  return /[\u4e00-\u9fa5]/.test(msg)
+    ? msg
+    : '后生仔，今日信号唔好，你等一下再来讲～（网络出了点问题，稍后再试）'
+}
+
+// 发送一条用户消息并流式接收回复（source 为空表示手动输入，否则为图片/语音识别来源）
+const doSend = async (text, source = '') => {
   if (!text || loading.value) return
 
   const topic = currentTopic.value
   const list = histories.value[topic] || (histories.value[topic] = [])
-  input.value = ''
   list.push({ role: 'user', content: text })
+
   loading.value = true
+  streaming.value = true
+  streamTopic.value = topic
+  streamBuffer = ''
+  streamText.value = ''
+  scrollToBottom()
 
-  const msgs = list
-    .filter(m => m.role === 'user' || m.role === 'assistant')
-    .map(m => ({ role: m.role, content: m.content }))
+  const msgs = list.map(m => ({ role: m.role, content: m.content }))
+  const body = { topic, messages: msgs, stream: true }
+  if (source) body.source = source
 
-  const res = await request('/api/v1/personality/chat', 'POST', {
-    topic,
-    messages: msgs,
-    stream: false
-  })
-
-  loading.value = false
-
-  if (res.ok && res.data && res.data.choices && res.data.choices.length > 0) {
-    list.push({ role: 'assistant', content: res.data.choices[0].message.content })
-  } else if (res.data && res.data.msg) {
-    // 额度耗尽 / 限流等后端错误提示
-    list.push({ role: 'assistant', content: res.data.msg })
-  } else {
-    list.push({ role: 'assistant', content: '后生仔，今日信号唔好，你等一下再来讲～（网络出了点问题，稍后再试）' })
+  let cachedReply = false // 本次回复是否命中服务端缓存（来自同图/同文的复用，未消耗 token）
+  try {
+    streamTask = streamChat({
+      url: CHAT_URL,
+      body,
+      onDelta: (t) => {
+        streamBuffer += t
+        streamText.value = streamBuffer
+        scrollToBottom()
+      },
+      onDone: (cached) => {
+        cachedReply = cached
+      }
+    })
+    await streamTask.promise
+    commitStream(topic)
+    if (cachedReply) uni.showToast({ title: '⚡ 命中缓存，未消耗额度', icon: 'none' })
+  } catch (err) {
+    commitStream(topic)
+    pushAssistant(topic, errorText(err))
+  } finally {
+    loading.value = false
+    streaming.value = false
+    streamTask = null
+    refreshQuota()
   }
+}
 
-  refreshQuota()
+// 手动发送输入框内容（清空输入框后提交）
+const send = () => {
+  const text = input.value.trim()
+  if (!text || loading.value) return
+  input.value = ''
+  doSend(text)
+}
+
+// 用户点「停止」：中断请求，保留已生成内容
+const stop = () => {
+  if (streamTask && streamTask.abort) streamTask.abort()
+}
+
+// ===== 多模态：图片取字 / 语音输入 =====
+const mediaBusy = ref(false) // 取字/转写处理中
+const recording = ref(false) // 是否正在录音
+let recorder = null          // 录音器实例
+
+// 识别结果确认弹窗（可编辑）：确认返回文本，取消/重来返回空串
+const confirmShow = ref(false)
+const confirmText = ref('')
+const confirmSource = ref('')
+const confirmTitle = computed(() => (confirmSource.value === 'image' ? '确认图片识别内容' : '确认语音转写内容'))
+let confirmResolver = null
+
+const askConfirm = (text, source) => {
+  confirmText.value = text
+  confirmSource.value = source
+  confirmShow.value = true
+  return new Promise((resolve) => {
+    confirmResolver = resolve
+  })
+}
+
+const acceptConfirm = () => {
+  const text = confirmText.value.trim()
+  confirmShow.value = false
+  if (confirmResolver) confirmResolver(text)
+  confirmResolver = null
+}
+
+const cancelConfirm = () => {
+  confirmShow.value = false
+  if (confirmResolver) confirmResolver('')
+  confirmResolver = null
+}
+
+// 图片取字：选图 → 上传 → OCR → 用户确认 → 提交大模型思考（source=image）
+const onPickImage = async () => {
+  if (mediaBusy.value || loading.value) return
+  try {
+    const picked = await chooseImage()
+    mediaBusy.value = true
+    uni.showLoading({ title: '识别中...' })
+    const up = await uploadImage(picked)
+    if (!up || up.code !== 0) throw new Error((up && up.msg) || '上传失败')
+    const r = await ocrByUrl(up.data.url)
+    if (!r || r.code !== 0) throw new Error((r && r.msg) || '识别失败')
+    const text = ((r.data && r.data.text) || '').trim()
+    uni.hideLoading()
+    if (!text) {
+      uni.showToast({ title: '这张图没识别到文字', icon: 'none' })
+      return
+    }
+    const confirmed = await askConfirm(text, 'image')
+    if (confirmed) await doSend(confirmed, 'image')
+  } catch (err) {
+    const msg = (err && err.message) || '取字失败'
+    if (msg !== '取消选择') uni.showToast({ title: msg, icon: 'none' })
+  } finally {
+    uni.hideLoading()
+    mediaBusy.value = false
+  }
+}
+
+// 语音输入：点一下开始录音，再点一下停止转写 → 用户确认 → 提交大模型思考（source=voice）
+const onToggleRecord = async () => {
+  if (mediaBusy.value) return
+  if (!recording.value) {
+    try {
+      recorder = createRecorder()
+      await recorder.start()
+      recording.value = true
+    } catch (err) {
+      uni.showToast({ title: '麦克风不可用', icon: 'none' })
+    }
+    return
+  }
+  recording.value = false
+  try {
+    mediaBusy.value = true
+    uni.showLoading({ title: '转写中...' })
+    const src = await recorder.stop()
+    const r = await asrUpload(src)
+    if (!r || r.code !== 0) throw new Error((r && r.msg) || '转写失败')
+    const text = ((r.data && r.data.text) || '').trim()
+    uni.hideLoading()
+    if (!text) {
+      uni.showToast({ title: '没听清内容，请靠近麦克风再说一次', icon: 'none' })
+      return
+    }
+    const confirmed = await askConfirm(text, 'voice')
+    if (confirmed) await doSend(confirmed, 'voice')
+  } catch (err) {
+    uni.showToast({ title: (err && err.message) || '转写失败', icon: 'none' })
+  } finally {
+    uni.hideLoading()
+    mediaBusy.value = false
+    recorder = null
+  }
 }
 
 onLoad(() => {
   loadTopics()
   pushGreeting('chat')
   refreshQuota()
+})
+
+onUnload(() => {
+  // 离开页面时中断未完成的流式请求，避免额度继续消耗
+  if (streamTask && streamTask.abort) streamTask.abort()
+  streamTask = null
+  // 释放录音资源（若仍在录音）
+  if (recording.value && recorder) {
+    try {
+      recorder.stop()
+    } catch (e) {
+      /* 忽略停止失败 */
+    }
+    recorder = null
+  }
 })
 </script>
 
@@ -472,6 +684,126 @@ onLoad(() => {
   &[disabled] {
     opacity: 0.4;
     box-shadow: none;
+  }
+}
+
+/* 停止按钮：流式输出中替换「发送」，用暗红区分可中断态 */
+.stop-btn {
+  background: linear-gradient(135deg, #f87171, #ef4444);
+  box-shadow: 0 8rpx 20rpx rgba(239, 68, 68, 0.24);
+}
+
+/* 多模态工具条（冒烟阶段） */
+.chat-toolbar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 16rpx;
+  padding: 12rpx 24rpx;
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(20px);
+  border-top: 1rpx solid rgba(15, 23, 42, 0.04);
+  flex-shrink: 0;
+}
+
+.tool-btn {
+  font-size: 24rpx;
+  color: #475569;
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1rpx solid rgba(15, 23, 42, 0.06);
+  transition: all 0.2s;
+
+  &.busy {
+    opacity: 0.5;
+  }
+
+  &.rec {
+    color: #fff;
+    background: linear-gradient(135deg, #f87171, #ef4444);
+    border-color: transparent;
+    box-shadow: 0 8rpx 20rpx rgba(239, 68, 68, 0.24);
+  }
+}
+
+/* 识别结果确认弹窗（可编辑） */
+.confirm-mask {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 99;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 48rpx;
+}
+
+.confirm-card {
+  width: 100%;
+  box-sizing: border-box;
+  background: #fff;
+  border-radius: 28rpx;
+  padding: 36rpx 32rpx;
+  box-shadow: 0 24rpx 60rpx rgba(15, 23, 42, 0.2);
+}
+
+.confirm-title {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.confirm-tip {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: #94a3b8;
+}
+
+.confirm-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 20rpx;
+  height: 220rpx;
+  padding: 20rpx 24rpx;
+  font-size: 28rpx;
+  color: #0f172a;
+  line-height: 1.6;
+  background: rgba(15, 23, 42, 0.05);
+  border-radius: 16rpx;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 28rpx;
+}
+
+.confirm-btn {
+  flex: 1;
+  height: 80rpx;
+  border-radius: 999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  font-weight: 600;
+
+  &.ghost {
+    color: #64748b;
+    background: rgba(15, 23, 42, 0.06);
+  }
+
+  &.primary {
+    color: #fff;
+    background: linear-gradient(135deg, #2dd4bf, #0ea5e9);
+    box-shadow: 0 8rpx 20rpx rgba(14, 165, 233, 0.24);
   }
 }
 </style>

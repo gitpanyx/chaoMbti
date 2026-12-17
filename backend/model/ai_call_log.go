@@ -19,5 +19,6 @@ type AICallLog struct {
 	Status           string    `gorm:"size:16;index" json:"status"`    // ok / error / rate_limited
 	ErrorMsg         string    `gorm:"size:255" json:"error_msg"`      // 失败原因
 	Degraded         bool      `json:"degraded"`                       // 是否走了省流（降级）档
+	Cached           bool      `gorm:"index" json:"cached"`            // 是否命中缓存（true=直接复用缓存，本次不消耗 token）
 	CreatedAt        time.Time `gorm:"index" json:"created_at"`        // 调用时间
 }

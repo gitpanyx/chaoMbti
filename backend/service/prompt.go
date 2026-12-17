@@ -121,3 +121,22 @@ func BuildTopicSystemPrompt(topic string) string {
 
 	return sb.String()
 }
+
+// BuildMediaInsightInstruction 针对「图片取字 / 语音转写」追加的来源说明与回复要求：
+// 让模型先判断这段识别内容大概是什么，再结合当前话题给出建议或反问。
+// source 为 "image"（图片取字）/ "voice"（语音转写）；其他值返回空串（不追加）。
+func BuildMediaInsightInstruction(source string) string {
+	var what string
+	switch source {
+	case "image":
+		what = "用户刚发来一张图片，紧随其后的这条用户消息是系统从图片中提取出的文字（可能存在识别误差）。"
+	case "voice":
+		what = "用户刚发来一段语音，紧随其后的这条用户消息是系统对语音的转写文字（可能存在同音字或断句误差）。"
+	default:
+		return ""
+	}
+	return what + "\n" +
+		"请先根据这段内容判断它大概是什么（例如歌词、菜单菜名、店招招牌、聊天记录、票据、文章片段等），用一句话点出；\n" +
+		"再结合【当前话题】给出贴合的建议，或提出一个能引导用户继续聊下去的问题。\n" +
+		"要求：口语化、简短，符合人设语气；不要逐字复述识别内容，也不要点破这是系统提取的文字。\n"
+}

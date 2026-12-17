@@ -52,6 +52,16 @@ type AIConfig struct {
 	DegradePriceOutputPerM float64 // 降级模型输出单价（元/百万 token）
 	RateLimitPerMin        int     // 每身份每分钟最大请求数（限流防刷）
 
+	// 多模态（冒烟阶段：OCR / ASR）
+	// OCR 默认复用 DeepSeek（deepseek-flash 支持图片输入）；
+	// ASR 默认复用 DeepSeek /v1/tools/asr（仅接受 16-bit PCM WAV / Ogg Opus）。
+	VisionBaseURL string // 视觉模型 Chat Completions 地址（为空则回退 AI_BASE_URL）
+	VisionModel   string // 视觉模型名
+	VisionAPIKey  string // 视觉模型 Key（为空则回退 DEEPSEEK_API_KEY）
+	ASRBaseURL    string // 语音转写地址（为空则回退 DeepSeek /v1/tools/asr；非空时按 OpenAI /audio/transcriptions 兼容协议）
+	ASRModel      string // 语音模型名（仅 OpenAI 兼容接口需要，DeepSeek tools/asr 不使用）
+	ASRAPIKey     string // 语音模型 Key（为空则回退 DEEPSEEK_API_KEY）
+
 	// 评测（harness）相关
 	EvalModel          string  // LLM 裁判使用的模型（默认更便宜的模型）
 	EvalSampleRatio    float64 // 规则通过的用例中送裁判的抽样比例（0~1）
@@ -102,6 +112,16 @@ func Load() *Config {
 			DegradePriceInputPerM:  getEnvFloat("AI_DEGRADE_PRICE_INPUT_PER_M", 2.2),
 			DegradePriceOutputPerM: getEnvFloat("AI_DEGRADE_PRICE_OUTPUT_PER_M", 8.6),
 			RateLimitPerMin:        getEnvInt("AI_RATE_LIMIT_PER_MIN", 10),
+
+			// 多模态（冒烟阶段）：
+			// OCR 默认复用 DeepSeek（deepseek-flash 支持图片输入）：未单独配置时回退到 AI_BASE_URL + DEEPSEEK_API_KEY
+			// ASR 无 DeepSeek 接口，需单独配置 AI_ASR_*，否则走 Mock
+			VisionBaseURL: getEnv("AI_VISION_BASE_URL", ""), // 空 → 回退 AI_BASE_URL
+			VisionModel:   getEnv("AI_VISION_MODEL", "deepseek-flash"),
+			VisionAPIKey:  getEnv("AI_VISION_API_KEY", ""), // 空 → 回退 DEEPSEEK_API_KEY
+			ASRBaseURL:    getEnv("AI_ASR_BASE_URL", ""),
+			ASRModel:      getEnv("AI_ASR_MODEL", "whisper-1"),
+			ASRAPIKey:     getEnv("AI_ASR_API_KEY", ""),
 
 			// 评测（harness）：裁判默认用更便宜的 flash 模型，抽样省 token
 			EvalModel:          getEnv("EVAL_MODEL", "deepseek-flash"),
