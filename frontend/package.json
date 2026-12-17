@@ -1,6 +1,6 @@
 {
   "name": "mini-app-frontend",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Mini program frontend uni-app",
   "scripts": {
     "dev:h5": "uni -p h5",

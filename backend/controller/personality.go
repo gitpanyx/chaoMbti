@@ -84,7 +84,7 @@ func HandlePersonalityChat(c *gin.Context) {
 		if reply, _, ok := service.GetCache(service.CacheKindReply, replyKey); ok {
 			service.LogAICall(service.CallRecord{
 				UserKey: userKey, Scene: scene, Topic: topicKey, Model: ai.Model,
-				Status:    service.CallStatusOK, Cached: true,
+				Status: service.CallStatusOK, Cached: true,
 				LatencyMs: time.Since(start).Milliseconds(),
 			})
 			replayCachedReply(c, req.Stream, reply)
