@@ -100,6 +100,41 @@ export async function wxLogin(options = {}) {
   // #endif
 }
 
+/**
+ * 发送短信验证码
+ * @param {string} phone - 手机号
+ * @returns {Promise<{success: boolean, debugCode?: string, error?: string}>}
+ */
+export async function sendSmsCode(phone) {
+  const res = await request('/api/v1/sms/send', 'POST', { phone })
+  if (res.ok && res.data && res.data.code === 0) {
+    // 非生产环境后端会回显验证码，便于联调
+    return { success: true, debugCode: res.data.data?.debugCode || '' }
+  }
+  return { success: false, error: res.data?.msg || res.error || '验证码发送失败' }
+}
+
+/**
+ * 手机号 + 验证码登录（携带游客 Token 时会把手机号绑定到该游客账号）
+ * @param {string} phone - 手机号
+ * @param {string} code  - 短信验证码
+ * @returns {Promise<{success: boolean, bound?: boolean, error?: string}>}
+ */
+export async function smsLogin(phone, code) {
+  const res = await request('/api/v1/sms/login', 'POST', { phone, code })
+  const payload = res.data?.data
+  if (res.ok && res.data?.code === 0 && payload?.token) {
+    const authStore = useAuthStore()
+    authStore.setToken(payload.token)
+    if (payload.user) {
+      authStore.setUserInfo(payload.user)
+    }
+    startTokenRefreshTimer()
+    return { success: true, bound: !!payload.bound }
+  }
+  return { success: false, error: res.data?.msg || res.error || '登录失败' }
+}
+
 function getGuestID() {
   const storedID = uni.getStorageSync('guest_id')
   if (typeof storedID === 'string' && /^[a-f0-9]{32}$/.test(storedID)) {

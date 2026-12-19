@@ -13,6 +13,15 @@ type Config struct {
 	Database DatabaseConfig
 	JWT      JWTConfig
 	AI       AIConfig
+	SMS      SMSConfig
+}
+
+// SMSConfig 短信验证码服务配置
+type SMSConfig struct {
+	Provider           string // 服务商：mock（默认）/ 其它待接入
+	CodeTTLSeconds     int    // 验证码有效期（秒）
+	CooldownSeconds    int    // 同一手机号重发间隔（秒）
+	DailyLimitPerPhone int    // 同一手机号每日发送上限
 }
 
 // ServerConfig HTTP 服务器配置
@@ -130,6 +139,12 @@ func Load() *Config {
 			EvalJudgeBatch:     getEnvInt("EVAL_JUDGE_BATCH", 5),
 			EvalJudgeMaxTokens: getEnvInt("EVAL_JUDGE_MAX_TOKENS", 1024),
 			EvalDailyCostLimit: getEnvFloat("EVAL_DAILY_COST_LIMIT", 0.5),
+		},
+		SMS: SMSConfig{
+			Provider:           getEnv("SMS_PROVIDER", "mock"),
+			CodeTTLSeconds:     getEnvInt("SMS_CODE_TTL_SECONDS", 300),
+			CooldownSeconds:    getEnvInt("SMS_COOLDOWN_SECONDS", 60),
+			DailyLimitPerPhone: getEnvInt("SMS_DAILY_LIMIT_PER_PHONE", 10),
 		},
 	}
 }

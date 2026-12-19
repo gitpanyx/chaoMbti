@@ -18,11 +18,19 @@
           {{ loading ? '进入中...' : '开始体验' }}
         </button>
         <!-- #ifdef H5 -->
-        <text class="mock-hint">游客数据会保存在当前浏览器，之后可绑定手机号</text>
+        <text class="mock-hint">游客数据会保存在当前浏览器，登录后自动绑定手机号</text>
         <!-- #endif -->
         <!-- #ifndef H5 -->
         <text class="mock-hint">使用微信登录</text>
         <!-- #endif -->
+
+        <view class="divider">
+          <view class="divider-line"></view>
+          <text class="divider-text">或手机号登录</text>
+          <view class="divider-line"></view>
+        </view>
+
+        <SmsForm submit-text="登录 / 绑定手机号" @success="onSmsSuccess" />
       </view>
     </view>
   </view>
@@ -33,6 +41,7 @@ import { ref } from 'vue'
 import { wxLogin } from '@/utils/auth.js'
 import { clearAdminSession } from '@/utils/adminRequest.js'
 import { ui } from '@/utils/ip.js'
+import SmsForm from '@/components/SmsForm.vue'
 
 const loading = ref(false)
 
@@ -55,6 +64,14 @@ const handleLogin = async () => {
   }
 
   uni.showToast({ title: result.error || '登录失败', icon: 'none' })
+}
+
+/**
+ * 手机号验证码登录成功 — 与微信/游客登录保持一致：清理管理员会话后进入首页
+ */
+const onSmsSuccess = () => {
+  clearAdminSession()
+  uni.switchTab({ url: '/pages/home/home' })
 }
 </script>
 
@@ -132,6 +149,27 @@ const handleLogin = async () => {
   font-size: 24rpx;
   color: #94a3b8;
   margin-top: 24rpx;
+}
+
+/* 登录方式分隔线 */
+.divider {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin: 40rpx 0 32rpx;
+}
+
+.divider-line {
+  flex: 1;
+  height: 1rpx;
+  background: rgba(15, 23, 42, 0.1);
+}
+
+.divider-text {
+  font-size: 24rpx;
+  color: #94a3b8;
+  margin: 0 20rpx;
+  white-space: nowrap;
 }
 
 .btn-primary {
