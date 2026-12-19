@@ -27,7 +27,7 @@
     <view class="section">
       <view class="feature-list">
         <view class="feature-card" @tap="goTeashop">
-          <view class="feature-icon-wrap teashop">🫖</view>
+          <image class="feature-icon-wrap teashop" src="/static/avatar/huotouzai.jpg" mode="aspectFill" />
           <view class="feature-text">
             <text class="feature-title">{{ persona.shopName }}</text>
             <text class="feature-desc">{{ ui.homeFeatureDesc }}</text>

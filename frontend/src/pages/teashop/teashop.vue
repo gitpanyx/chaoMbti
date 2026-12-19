@@ -10,7 +10,7 @@
 
     <!-- 老板信息 -->
     <view class="shop-head">
-      <view class="shop-avatar">🫖</view>
+      <image class="shop-avatar" src="/static/avatar/huotouzai.jpg" mode="aspectFill" />
       <view class="shop-info">
         <text class="shop-name">{{ persona.shopName }}</text>
         <text class="shop-desc">{{ persona.slogan }}</text>
@@ -49,12 +49,12 @@
     <scroll-view class="chat-body" scroll-y :scroll-into-view="scrollAnchor" :scroll-with-animation="true">
       <view class="chat-list">
         <view v-for="(msg, idx) in messages" :key="idx" :id="'msg-' + idx" class="chat-msg" :class="msg.role">
-          <text v-if="msg.role === 'assistant'" class="msg-avatar">🫖</text>
+          <image v-if="msg.role === 'assistant'" class="msg-avatar" src="/static/avatar/huotouzai.jpg" mode="aspectFill" />
           <view class="msg-content">{{ msg.content }}</view>
         </view>
         <!-- 流式输出气泡：逐字渲染中 -->
         <view v-if="streaming && streamTopic === currentTopic" class="chat-msg assistant">
-          <text class="msg-avatar">🫖</text>
+          <image class="msg-avatar" src="/static/avatar/huotouzai.jpg" mode="aspectFill" />
           <view v-if="streamText" class="msg-content">{{ streamText }}</view>
           <view v-else class="msg-content typing">{{ persona.typingText }}</view>
         </view>
