@@ -61,13 +61,13 @@ func Setup() *gin.Engine {
 			quota.POST("/quota/degrade", controller.SetQuotaDegrade) // 手动切换省流（降级）模式
 		}
 
-		// 短信验证码登录 / 手机号绑定：可选鉴权（携带游客 Token 时绑定到该账号）+ 每分钟限流防刷
+		// 短信验证码登录 / 手机号绑定：可选鉴权（携带游客 Token 时绑定到该账号）
 		sms := v1.Group("")
 		sms.Use(middleware.OptionalAuth(cfg.JWT.Secret))
-		sms.Use(middleware.RateLimit(5))
 		{
-			sms.POST("/sms/send", controller.SendSmsCode)
-			sms.POST("/sms/login", controller.SmsLogin)
+			// 发码会计费，收紧到 3 次/分；登录校验不花钱，放宽到 10 次/分，避免用户输错即被限流
+			sms.POST("/sms/send", middleware.RateLimit(3), controller.SendSmsCode)
+			sms.POST("/sms/login", middleware.RateLimit(10), controller.SmsLogin)
 		}
 
 		// 需 JWT 鉴权的接口

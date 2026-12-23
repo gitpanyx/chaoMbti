@@ -135,7 +135,8 @@ func bindOrCreateByPhone(c *gin.Context, db *gorm.DB, phone string) (model.User,
 		return user, false, nil
 	}
 
-	user = model.User{Phone: &phone, Nickname: "潮汕后生仔"}
+	// 默认昵称取手机尾号，便于同一人多个账号区分（phone 已在入口校验为 11 位）
+	user = model.User{Phone: &phone, Nickname: "后生仔 " + phone[len(phone)-4:]}
 	if err := db.Create(&user).Error; err != nil {
 		return user, false, errors.New("账号创建失败")
 	}
